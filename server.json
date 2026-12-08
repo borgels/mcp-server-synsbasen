@@ -8,45 +8,5 @@
     "source": "github"
   },
   "version": "0.1.0",
-  "packages": [
-    {
-      "registryType": "npm",
-      "registryBaseUrl": "https://registry.npmjs.org",
-      "identifier": "mcp-server-synsbasen",
-      "version": "0.1.0",
-      "runtimeHint": "npx",
-      "transport": {
-        "type": "stdio"
-      },
-      "environmentVariables": [
-        {
-          "name": "SYNSBASEN_API_KEY",
-          "description": "API key for the Synsbasen API.",
-          "isRequired": true,
-          "isSecret": true
-        },
-        {
-          "name": "SYNSBASEN_BASE_URL",
-          "description": "Base URL of the Synsbasen API (default https://api.synsbasen.dk/v1).",
-          "isRequired": false,
-          "placeholder": "https://api.synsbasen.dk/v1"
-        },
-        {
-          "name": "SYNSBASEN_ENABLE_WRITES",
-          "description": "Enable the watch list tools.",
-          "format": "boolean",
-          "default": "false"
-        },
-        {
-          "name": "SYNSBASEN_DISABLED_TOOLS",
-          "description": "Comma-separated tool names to disable."
-        },
-        {
-          "name": "SYNSBASEN_AUDIT_LOG",
-          "description": "Path of the JSONL audit log. Write tools refuse to run if it cannot be written.",
-          "format": "filepath"
-        }
-      ]
-    }
-  ]
+  "websiteUrl": "https://github.com/borgels/mcp-server-synsbasen#quick-start"
 }

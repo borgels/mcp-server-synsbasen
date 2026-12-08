@@ -47,19 +47,20 @@ Webhooks are configured in Synsbasen's dashboard and delivered to the account's 
 
 ## Quick start
 
-Requires Node.js 22 or later and an API key for the Synsbasen API. Create an account at [api.synsbasen.dk](https://api.synsbasen.dk) (30 days free on the Advanced plan, no card) and copy the key from the dashboard.
+Requires Node.js 22 or later and an API key for the Synsbasen API. Create an account at [api.synsbasen.dk](https://api.synsbasen.dk) (30 days free on the Advanced plan, no card) and copy the key from the dashboard. The package is not on npm; install it from the tarball attached to a [GitHub release](https://github.com/borgels/mcp-server-synsbasen/releases) (replace `0.1.0` with the version you want):
 
 ```bash
-npx mcp-server-synsbasen
+npm install -g https://github.com/borgels/mcp-server-synsbasen/releases/download/v0.1.0/mcp-server-synsbasen-0.1.0.tgz
 ```
 
-Or build from source:
+This puts the `mcp-server-synsbasen` command (the stdio server) on your PATH. Or build from source:
 
 ```bash
 git clone https://github.com/borgels/mcp-server-synsbasen.git
 cd mcp-server-synsbasen
 npm ci
 npm run build
+# the stdio server is then: node dist/transports/stdio.js
 ```
 
 Claude Code:
@@ -67,7 +68,7 @@ Claude Code:
 ```bash
 claude mcp add synsbasen \
   --env SYNSBASEN_API_KEY=<key> \
-  -- npx -y mcp-server-synsbasen
+  -- mcp-server-synsbasen
 ```
 
 Claude Desktop (`claude_desktop_config.json`), or any client that launches stdio servers:
@@ -76,8 +77,7 @@ Claude Desktop (`claude_desktop_config.json`), or any client that launches stdio
 {
   "mcpServers": {
     "synsbasen": {
-      "command": "npx",
-      "args": ["-y", "mcp-server-synsbasen"],
+      "command": "mcp-server-synsbasen",
       "env": {
         "SYNSBASEN_API_KEY": "<key>"
       }
@@ -85,6 +85,8 @@ Claude Desktop (`claude_desktop_config.json`), or any client that launches stdio
   }
 }
 ```
+
+From a source checkout, use `"command": "node"` with `"args": ["/path/to/mcp-server-synsbasen/dist/transports/stdio.js"]` instead.
 
 ### Docker and HTTP
 
@@ -250,11 +252,9 @@ Project layout:
 
 ## Releasing
 
-1. Bump the version in `package.json`, `server.json` (`version` and the npm package `version`) and `src/version.ts`; tests and CI check that they agree. Update `CHANGELOG.md`. Merge.
+1. Bump the version in `package.json`, `server.json` (`version`) and `src/version.ts`; tests and CI check that they agree. Update `CHANGELOG.md`. Merge.
 2. Tag the merged commit and push the tag: `git tag vX.Y.Z && git push origin vX.Y.Z`.
-3. `release.yml` tests, packs and publishes the tarball to npm through trusted publishing (no stored token; npm adds provenance when the repository is public), then publishes `server.json` to the MCP Registry. Versions already on npm or in the registry are skipped, so a failed run can be re-run. Pre-release tags (`vX.Y.Z-rc.1`) go to the npm dist-tag `next` and not to the registry. `publish.yml` pushes the `vX.Y.Z` image.
-
-The first version of a new package is published by hand; see the header of `.github/workflows/release.yml` (and [docs/NEW-SERVER.md](docs/NEW-SERVER.md)).
+3. `release.yml` tests and packs the tarball and attaches it to a GitHub release for the tag; `publish.yml` pushes the `vX.Y.Z` image. Publishing to npm and the MCP Registry is off until the package is on npm; the header of `.github/workflows/release.yml` says how to turn it on.
 
 ## License
 
