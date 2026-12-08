@@ -180,6 +180,7 @@ const SAMPLE_INPUTS: Record<string, Record<string, unknown>> = {
   search_vehicles: { query: { brand_eq: 'Volvo' }, perPage: 5 },
   get_vehicle_dmr_data: { vin: 'YV1ABCDE123456789' },
   get_vehicle_liens: { vin: 'YV1ABCDE123456789' },
+  get_vehicle_liens_with_persons: { vin: 'YV1ABCDE123456789' },
   get_vehicle_valuation: { vehicleId: '1001' },
   identify_vehicle_from_image: { imageUrl: 'https://images.vendor.test/car.jpg' },
   search_leasing_periods: { query: { vehicle_id_eq: 1001 } },
@@ -204,7 +205,9 @@ describe('tool catalog', () => {
   it('lists every registered tool, matching the gateway definitions', async () => {
     expect(synsbasenToolCatalog.map(entry => entry.name)).toEqual(synsbasenGatewayTools.map(tool => tool.name));
     for (const entry of synsbasenToolCatalog) {
-      const { upstream, broad, ...definition } = entry;
+      const { upstream, broad, change, ...definition } = entry;
+      // Every tool that is not a read says what kind of change it is; a read says nothing.
+      expect(change === undefined).toBe(entry.riskLevel === 'read');
       expect(typeof broad).toBe('boolean');
       if (broad) expect(entry.riskLevel).toBe('read');
       expect(definition).toEqual(synsbasenGatewayTools.find(tool => tool.name === entry.name));

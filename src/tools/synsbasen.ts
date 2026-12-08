@@ -36,6 +36,7 @@ import {
   watchVehicle,
 } from '../synsbasen/items.js';
 import { checkInputPolicy, checkToolPolicy, isToolDisabled, redactInScope, runInCallScope, validatePolicyConfig } from '../synsbasen/policy.js';
+import { withoutPersonData, withSafeImageUrls } from '../synsbasen/sanitize.js';
 
 type ToolAnnotations =
   | typeof READ_TOOL_ANNOTATIONS
@@ -87,6 +88,19 @@ export interface ToolDefinition<S extends z.ZodRawShape = z.ZodRawShape> {
    */
   broad?: boolean;
   /**
+   * For a lookup Synsbasen bills per call (it uses a token): how many billed lookups one call with this input makes.
+   * Such a tool is published in the gateway catalog as a change that costs money (`riskLevel: 'write'`,
+   * `change.costsMoney: true`), so a host counts it in its brake on many changes like any other change; a call
+   * that would make more than MAX_BILLED_LOOKUPS_PER_CALL is refused before anything is sent, and the count is in
+   * every audit record of the call (`target.billedLookups`). Left out for a tool Synsbasen does not bill per call.
+   */
+  billedLookups?: (input: Record<string, unknown>) => number;
+  /**
+   * True only for the tool that passes on private persons in liens (name and birth date). Every other tool's result
+   * goes through withoutPersonData (src/synsbasen/sanitize.ts). Default false.
+   */
+  includesPersonData?: boolean;
+  /**
    * Read-only tools (readOnlyHint) receive a client view that refuses
    * non-GET requests, so a mis-annotated tool cannot write.
    */
@@ -104,7 +118,12 @@ function defineTool<S extends z.ZodRawShape>(definition: Omit<ToolDefinition<S>,
     inputSchema: z.strictObject(definition.inputShape),
     // Failures the API reports inside a successful body (`metadata.error`, `failures[]`, `errors[]`) become status-only
     // text. Synsbasen's own data has none of those names (an inspection's faults are `error_codes`).
-    handler: async (client: UpstreamClient, input: z.infer<z.ZodObject<S>>) => nestedFailuresAsStatus(await run(client, input)),
+    // Then private persons out of every result but the one tool that may have them, and image addresses that are
+    // not on Synsbasen's own domain out of every result (src/synsbasen/sanitize.ts).
+    handler: async (client: UpstreamClient, input: z.infer<z.ZodObject<S>>) => {
+      const result = nestedFailuresAsStatus(await run(client, input));
+      return withSafeImageUrls(definition.includesPersonData === true ? result : withoutPersonData(result));
+    },
   } as unknown as ToolDefinition;
 }
 
@@ -183,6 +202,16 @@ const vehicleExpandForSearch = z.array(z.enum(['vehicle'])).max(1).optional().de
 const CATALOG_SEARCH_PATHS = ['/brands/search', '/models/search', '/variants/search', '/versions/search'] as const;
 
 const READ = 'read' as const;
+
+/**
+ * The most billed lookups one call may make. Every billed tool today looks up one vehicle (or one image or plate) per
+ * call; a tool that could look up several in one call is refused above this number before anything is sent.
+ */
+export const MAX_BILLED_LOOKUPS_PER_CALL = 25;
+/** One billed lookup per call: one vehicle, one plate or one image. */
+const ONE_LOOKUP = () => 1;
+
+const LIENS_UPSTREAM = [{ access: READ, method: 'GET' as const, path: '/vehicles/tinglysning_data' }];
 
 export const SYNSBASEN_TOOLS: ToolDefinition[] = [
   defineTool({
@@ -272,6 +301,7 @@ export const SYNSBASEN_TOOLS: ToolDefinition[] = [
     returnsUpstreamContent: true,
     summary: 'Live Motor Register data.',
     upstream: [{ access: READ, method: 'GET', path: '/vehicles/dmr_data' }],
+    billedLookups: ONE_LOOKUP,
     handler: async (client, input) => getDmrData(client, input),
   }),
   defineTool({
@@ -279,13 +309,31 @@ export const SYNSBASEN_TOOLS: ToolDefinition[] = [
     title: 'Get Liens and Notices (Synsbasen)',
     description:
       'Live from the Danish Personal Property Register (Bilbogen) by VIN: registered liens and debt with creditors, ' +
-      'debtors and amounts, and notices. Creditors and debtors can be private persons (name and birth date): personal ' +
-      'data. Costs 1 token unless the account uses its own certificate.',
+      'debtors and amounts, and notices. Companies are shown with name and company number; a creditor, debtor or owner ' +
+      'who is a private person is shown only as a person, without name or birth date (see ' +
+      'synsbasen_get_vehicle_liens_with_persons). Costs 1 token unless the account uses its own certificate.',
     inputShape: { vin: vinSchema },
     annotations: READ_TOOL_ANNOTATIONS,
     returnsUpstreamContent: true,
-    summary: 'Liens and notices.',
-    upstream: [{ access: READ, method: 'GET', path: '/vehicles/tinglysning_data' }],
+    summary: 'Liens and notices, without private persons.',
+    upstream: LIENS_UPSTREAM,
+    billedLookups: ONE_LOOKUP,
+    handler: async (client, input) => getLiens(client, input),
+  }),
+  defineTool({
+    name: 'synsbasen_get_vehicle_liens_with_persons',
+    title: 'Get Liens and Notices with Private Persons (Synsbasen)',
+    description:
+      'The same liens and notices as synsbasen_get_vehicle_liens, with the private persons among creditors, debtors ' +
+      'and owners as the Personal Property Register publishes them: name and birth date. Personal data: use it only ' +
+      'when the persons are needed. Costs 1 token unless the account uses its own certificate.',
+    inputShape: { vin: vinSchema },
+    annotations: READ_TOOL_ANNOTATIONS,
+    returnsUpstreamContent: true,
+    summary: 'Liens and notices, with private persons.',
+    upstream: LIENS_UPSTREAM,
+    billedLookups: ONE_LOOKUP,
+    includesPersonData: true,
     handler: async (client, input) => getLiens(client, input),
   }),
   defineTool({
@@ -303,6 +351,7 @@ export const SYNSBASEN_TOOLS: ToolDefinition[] = [
       { access: READ, method: 'GET', path: '/vehicles/vin/{vin}' },
       { access: READ, method: 'GET', path: '/vehicles/{vehicleId}' },
     ],
+    billedLookups: ONE_LOOKUP,
     handler: async (client, input) => getVehicleValuation(client, input),
   }),
   defineTool({
@@ -320,6 +369,7 @@ export const SYNSBASEN_TOOLS: ToolDefinition[] = [
     returnsUpstreamContent: true,
     summary: 'Vehicle from the image.',
     upstream: [{ access: READ, method: 'POST', path: '/vehicles/by_image' }],
+    billedLookups: ONE_LOOKUP,
     handler: async (client, input) => identifyFromImage(client, input),
   }),
   defineTool({
@@ -475,6 +525,7 @@ export const SYNSBASEN_TOOLS: ToolDefinition[] = [
     returnsUpstreamContent: true,
     summary: 'Dealer plate insurance.',
     upstream: [{ access: READ, method: 'GET', path: '/dealer_plates/registration/{registration}' }],
+    billedLookups: ONE_LOOKUP,
     handler: async (client, input) => getDealerPlate(client, input),
   }),
   defineTool({
@@ -649,11 +700,17 @@ export async function executeTool(
   context?: CallContext,
 ): Promise<unknown> {
   const { requestId, caller } = normaliseCallContext(context);
-  const target = auditTarget(input);
+  // A billed lookup: how many this call makes, in every audit record of the call.
+  const billedLookups = tool.billedLookups?.(input);
+  const target = billedLookups === undefined ? auditTarget(input) : { ...auditTarget(input), billedLookups };
   const { redactor } = client;
 
   const policy = checkToolPolicy(tool.name, tool.annotations.readOnlyHint);
-  const inputPolicy = policy.allowed ? checkInputPolicy(tool.name, input) : policy;
+  const toolAndInputPolicy = policy.allowed ? checkInputPolicy(tool.name, input) : policy;
+  const inputPolicy =
+    toolAndInputPolicy.allowed && billedLookups !== undefined && !(billedLookups <= MAX_BILLED_LOOKUPS_PER_CALL)
+      ? { allowed: false, reason: `Too many billed lookups in one call; at most ${MAX_BILLED_LOOKUPS_PER_CALL} per call.` }
+      : toolAndInputPolicy;
   if (!inputPolicy.allowed) {
     await writeAuditEvent(
       { requestId, tool: tool.name, caller, action: 'policy_denied', target, reason: inputPolicy.reason },
@@ -662,10 +719,10 @@ export async function executeTool(
     throw new Error(inputPolicy.reason);
   }
 
-  // Write tools fail closed: no write runs without its start record.
+  // Write tools and billed lookups fail closed: neither runs without its start record.
   await writeAuditEvent(
     { requestId, tool: tool.name, caller, action: 'start', target, reason: policy.reason },
-    { required: !tool.annotations.readOnlyHint, redactor },
+    { required: !tool.annotations.readOnlyHint || billedLookups !== undefined, redactor },
   );
   const startedAt = performance.now();
 
