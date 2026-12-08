@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- Lookups Synsbasen bills per call (live Motor Register data, liens, live valuations, image recognition, dealer
+  plates) are published in the gateway catalog as changes that cost money (`riskLevel: 'write'`,
+  `change.costsMoney: true`), so a host counts them in its brake. They fail closed when the audit start record
+  cannot be written, carry `target.billedLookups` in their audit records, and a call is refused above 25 billed
+  lookups (`MAX_BILLED_LOOKUPS_PER_CALL`).
+- Private persons in liens (name, birth date) are passed on only by the new `synsbasen_get_vehicle_liens_with_persons`;
+  every other tool, `synsbasen_get_vehicle_liens` included, shows them as `{ type, personDataWithheld: true }`.
+- An `image_url` or `imageUrl` in an answer is passed on only when it is https on synsbasen.dk or a subdomain of it.
+
 ## 0.1.0
 
 - First version, from the MCP server template. Every lookup the Synsbasen API

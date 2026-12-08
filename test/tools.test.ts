@@ -348,7 +348,17 @@ describe('gateway export', () => {
       .filter(([, [risk]]) => risk !== 'read')
       .map(([name]) => name)
       .sort();
-    expect(notRead).toEqual(['unwatch_vehicle', 'watch_vehicle']);
+    // The watch list tools, and the lookups Synsbasen bills per call (src/gateway.ts, GatewayToolCatalogEntry.change).
+    expect(notRead).toEqual([
+      'get_dealer_plate',
+      'get_vehicle_dmr_data',
+      'get_vehicle_liens',
+      'get_vehicle_liens_with_persons',
+      'get_vehicle_valuation',
+      'identify_vehicle_from_image',
+      'unwatch_vehicle',
+      'watch_vehicle',
+    ]);
     const ajv = new Ajv({ strict: true });
     for (const tool of synsbasenGatewayTools) {
       expect(() => ajv.compile(tool.inputSchema), tool.name).not.toThrow();
