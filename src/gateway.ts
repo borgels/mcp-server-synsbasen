@@ -18,6 +18,7 @@ import {
   SYNSBASEN_TOOLS,
   executeTool,
   findTool,
+  MAX_BILLED_LOOKUPS_PER_CALL,
   validateStartupConfig,
   type CallContext,
   type ToolDefinition,
@@ -49,6 +50,8 @@ export type { AuditSink, InstancePolicy } from './synsbasen/policy.js';
 export { ACT_AS_REFUSALS, ACT_AS_TEXTS } from './act-as.js';
 /** Synsbasen's one API address, used when a host gives no baseUrl. */
 export { DEFAULT_BASE_URL as SYNSBASEN_BASE_URL } from './synsbasen/client.js';
+/** The most billed lookups one call may make (GatewayToolCatalogEntry.change.maxBilledLookupsPerCall). */
+export { MAX_BILLED_LOOKUPS_PER_CALL } from './tools/synsbasen.js';
 
 /** The person a call is made for (CallContext.actAs; see src/act-as.ts). */
 export type GatewayActAs = ActAs;
@@ -118,6 +121,19 @@ export interface GatewayToolCatalogEntry {
    * (`broad`), false unless a tool declares it.
    */
   readonly broad: boolean;
+  /**
+   * Every tool that is not `read`: what kind of change it is. `movesMoney` is false for every Synsbasen tool.
+   * `costsMoney` is true for a lookup Synsbasen bills per call (it uses a token): it changes nothing at Synsbasen,
+   * but it is published as `riskLevel: 'write'` with this mark, so a host counts it in its brake on many changes
+   * like any other change instead of as a free read. Such a call looks up at most `maxBilledLookupsPerCall`
+   * vehicles, plates or images (more is refused before anything is sent), and the number is in its audit records
+   * (`target.billedLookups`). The watch list tools are changes that cost nothing.
+   */
+  readonly change?: {
+    readonly movesMoney: false;
+    readonly costsMoney: boolean;
+    readonly maxBilledLookupsPerCall?: number;
+  };
 }
 
 export interface SynsbasenGatewayOptions extends Omit<SynsbasenClientOptions, 'apiKey' | 'baseUrl' | 'credentialEnv'> {
@@ -158,7 +174,14 @@ function toGatewayDefinition(tool: ToolDefinition): GatewayToolDefinition {
     name: stripPrefix(tool.name),
     title: tool.title,
     description: tool.description,
-    riskLevel: tool.annotations.readOnlyHint ? 'read' : tool.annotations.destructiveHint ? 'destructive' : 'write',
+    // A lookup Synsbasen bills per call is a change that costs money (GatewayToolCatalogEntry.change), not a free read.
+    riskLevel: !tool.annotations.readOnlyHint
+      ? tool.annotations.destructiveHint
+        ? 'destructive'
+        : 'write'
+      : tool.billedLookups !== undefined
+        ? 'write'
+        : 'read',
     enabledByDefault: tool.annotations.readOnlyHint,
     inputSchema: toGatewayJsonSchema(tool),
   };
@@ -188,6 +211,11 @@ export const synsbasenToolCatalog: readonly GatewayToolCatalogEntry[] = deepFree
     ...toGatewayDefinition(tool),
     upstream: tool.upstream.map(operation => ({ ...operation })),
     broad: tool.broad === true,
+    ...(!tool.annotations.readOnlyHint
+      ? { change: { movesMoney: false as const, costsMoney: false } }
+      : tool.billedLookups !== undefined
+        ? { change: { movesMoney: false as const, costsMoney: true, maxBilledLookupsPerCall: MAX_BILLED_LOOKUPS_PER_CALL } }
+        : {}),
   })),
 );
 
